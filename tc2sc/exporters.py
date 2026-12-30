@@ -474,8 +474,7 @@ def export_pdf(
         html_path = tmp_path / "book.html"
         html_path.write_text(html_text, encoding="utf-8")
         profile = tmp_path / "chromium-profile"
-        profile.mkdir()
-        cmd = [
+        base_cmd = [
             browser,
             "--headless=new",
             "--disable-gpu",
@@ -485,27 +484,35 @@ def export_pdf(
             "--disable-background-networking",
             "--disable-dev-shm-usage",
             "--hide-scrollbars",
-            f"--user-data-dir={profile}",
             "--no-pdf-header-footer",
             "--generate-pdf-document-outline",
             f"--print-to-pdf={out}",
             html_path.as_uri(),
         ]
-        if hasattr(os, "geteuid") and os.geteuid() == 0:
-            cmd.insert(1, "--no-sandbox")
-        try:
-            proc = subprocess.run(
-                cmd, capture_output=True, text=True, timeout=180, check=False
-            )
-        except FileNotFoundError as exc:
-            raise ExportError(f"无法启动 Chromium：{browser}") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise ExportError("Chromium 生成 PDF 超时（180 秒）") from exc
-        if proc.returncode != 0 or not out.exists() or out.stat().st_size == 0:
-            detail = (proc.stderr or proc.stdout or "").strip()[-800:]
-            raise ExportError(
-                f"Chromium 生成 PDF 失败（退出码 {proc.returncode}）：{detail}"
-            )
+        # Containers and some CI sandboxes cannot use Chromium's setuid/user
+        # namespace sandbox. Try the sandboxed launch first, then retry without it.
+        is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+        for no_sandbox in ([True] if is_root else [False, True]):
+            out.unlink(missing_ok=True)
+            shutil.rmtree(profile, ignore_errors=True)
+            profile.mkdir()
+            cmd = [base_cmd[0], f"--user-data-dir={profile}", *base_cmd[1:]]
+            if no_sandbox:
+                cmd.insert(1, "--no-sandbox")
+            try:
+                proc = subprocess.run(
+                    cmd, capture_output=True, text=True, timeout=180, check=False
+                )
+            except FileNotFoundError as exc:
+                raise ExportError(f"无法启动 Chromium：{browser}") from exc
+            except subprocess.TimeoutExpired as exc:
+                raise ExportError("Chromium 生成 PDF 超时（180 秒）") from exc
+            if proc.returncode == 0 and out.exists() and out.stat().st_size > 0:
+                return out
+        detail = (proc.stderr or proc.stdout or "").strip()[-800:]
+        raise ExportError(
+            f"Chromium 生成 PDF 失败（浏览器：{browser}，退出码 {proc.returncode}）：{detail}"
+        )
     return out
 
 

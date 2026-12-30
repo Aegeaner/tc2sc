@@ -1,0 +1,12 @@
+# Latest versions verified together on 2026-12-30 (Python 3.12, Linux x86_64).
+# PaddleOCR/PaddlePaddle are intentionally not used: ONNX Runtime + RapidOCR's
+# bundled PP-OCRv6 small models are much faster and avoid Paddle 3.3.1's oneDNN
+# crash on this machine.
+rapidocr==3.10.1
+onnxruntime==1.32.0
+opencc==1.4.2
+pypdfium2==5.16.1
+pypdf==7.4.2
+numpy==2.6.0
+opencv-python-headless==5.1.0.95
+Pillow==13.0.0
